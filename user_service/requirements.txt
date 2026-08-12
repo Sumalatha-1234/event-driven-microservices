@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+nats-py
+python-dotenv
+pydantic
+sqlmodel
+sqlalchemy
+email-validator

@@ -1,0 +1,70 @@
+services:
+  nats:
+    image: nats:2.11-alpine
+    command: ["--jetstream", "--store_dir=/data", "--auth", "${NATS_TOKEN:?set NATS_TOKEN}", "--http_port", "8222"]
+    volumes: ["nats-data:/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [backend]
+
+  user-service:
+    build: ./user_service
+    environment:
+      NATS_URL: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:?set NATS_TOKEN}
+      USER_SERVICE_API_KEY: ${USER_SERVICE_API_KEY:?set USER_SERVICE_API_KEY}
+      USER_DB_URL: sqlite:////data/users.db
+    volumes: ["user-data:/data"]
+    depends_on: {nats: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [backend]
+
+  notification-service:
+    build: ./notification_service
+    environment:
+      NATS_URL: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:?set NATS_TOKEN}
+      NOTIF_SERVICE_API_KEY: ${NOTIF_SERVICE_API_KEY:?set NOTIF_SERVICE_API_KEY}
+      NOTIF_DB_URL: sqlite:////data/notifications.db
+    volumes: ["notification-data:/data"]
+    depends_on: {nats: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [backend]
+
+  api-gateway:
+    build: ./api_gateway
+    environment:
+      USER_SERVICE_URL: http://user-service:8001
+      NOTIF_SERVICE_URL: http://notification-service:8002
+      USER_SERVICE_API_KEY: ${USER_SERVICE_API_KEY:?set USER_SERVICE_API_KEY}
+      NOTIF_SERVICE_API_KEY: ${NOTIF_SERVICE_API_KEY:?set NOTIF_SERVICE_API_KEY}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      CLIENT_ID: ${CLIENT_ID:?set CLIENT_ID}
+      CLIENT_SECRET: ${CLIENT_SECRET:?set CLIENT_SECRET}
+    depends_on:
+      user-service: {condition: service_healthy}
+      notification-service: {condition: service_healthy}
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    networks: [backend]
+
+networks:
+  backend: {}
+volumes:
+  nats-data: {}
+  user-data: {}
+  notification-data: {}
